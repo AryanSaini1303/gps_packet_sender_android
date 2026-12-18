@@ -29,6 +29,12 @@ android.accept_sdk_license = True
 android.sdk_path = /usr/local/lib/android/sdk
 android.skip_update = True
 
+# Buildozer CLONES python-for-android from git and runs THAT (not any pip p4a),
+# so this tag is what actually fixes the toolchain. v2024.01.21 targets Python
+# 3.11.5 + Kivy 2.3.0 — the combo that compiles. (master targets Python 3.14,
+# which Kivy 2.3.0 cannot build against.)
+p4a.branch = v2024.01.21
+
 [buildozer]
 log_level = 2
 warn_on_root = 1
