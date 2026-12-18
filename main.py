@@ -18,11 +18,12 @@ from kivy.uix.textinput import TextInput
 
 from kivymd.app import MDApp
 from kivymd.uix.boxlayout import MDBoxLayout
-from kivymd.uix.card import MDCard
+from kivymd.uix.card import MDCard, MDSeparator
 from kivymd.uix.label import MDLabel
 from kivymd.uix.textfield import MDTextField
 from kivymd.uix.button import MDRaisedButton, MDFlatButton
 from kivymd.uix.selectioncontrol import MDCheckbox
+from kivymd.uix.toolbar import MDTopAppBar
 
 import gps_logic as L
 
@@ -57,14 +58,22 @@ class GpsApp(MDApp):
     def _build(self):
         self.title = "GPS Packet Sender"
         self.theme_cls.theme_style = "Light"
-        self.theme_cls.primary_palette = "Blue"
+        self.theme_cls.primary_palette = "Indigo"
+        self.theme_cls.primary_hue = "600"
         self.stop_event = threading.Event()
+        Window.clearcolor = (0.937, 0.945, 0.957, 1)   # soft grey-blue page
+
+        root = MDBoxLayout(orientation="vertical")
+        root.add_widget(MDTopAppBar(
+            title="GPS Packet Sender", anchor_title="left", elevation=3,
+            md_bg_color=self.theme_cls.primary_color))
 
         scroll = ScrollView()
         self.root_box = MDBoxLayout(
             orientation="vertical", adaptive_height=True,
-            padding=dp(12), spacing=dp(12))
+            padding=dp(14), spacing=dp(14))
         scroll.add_widget(self.root_box)
+        root.add_widget(scroll)
 
         self._build_header()
         self._build_server()
@@ -74,34 +83,45 @@ class GpsApp(MDApp):
         self._build_advanced()
         self._build_send_verify()
         self._build_log()
-        return scroll
+        return root
 
     # -- small builders ---------------------------------------------------
     def _card(self, title):
-        # MDCard (KivyMD 1.1.1) has no adaptive_height; size it to content
-        # manually via minimum_height -> height.
-        card = MDCard(orientation="vertical", padding=dp(14), spacing=dp(8),
-                      size_hint_y=None, elevation=1, radius=[dp(10)])
+        # MDCard (KivyMD 1.1.1) has no adaptive_height; size to content via
+        # minimum_height -> height.
+        card = MDCard(orientation="vertical", padding=dp(16), spacing=dp(10),
+                      size_hint_y=None, elevation=2, radius=[dp(14)],
+                      md_bg_color=(1, 1, 1, 1))
         card.bind(minimum_height=card.setter("height"))
         if title:
-            card.add_widget(MDLabel(text=title, bold=True, adaptive_height=True,
-                                    theme_text_color="Primary"))
+            card.add_widget(MDLabel(
+                text=title, bold=True, adaptive_height=True, font_style="Subtitle1",
+                theme_text_color="Custom", text_color=self.theme_cls.primary_color))
         self.root_box.add_widget(card)
         return card
 
+    def _mk_field(self, hint, value="", **kw):
+        # One consistent field style everywhere: filled, dark readable text.
+        return MDTextField(
+            hint_text=hint, text=value, mode="fill",
+            fill_color_normal=(0.945, 0.953, 0.965, 1),
+            fill_color_focus=(0.91, 0.93, 0.98, 1),
+            text_color_normal=(0.13, 0.15, 0.20, 1),
+            text_color_focus=(0.13, 0.15, 0.20, 1),
+            hint_text_color_normal=(0.45, 0.48, 0.54, 1),
+            line_color_focus=self.theme_cls.primary_color,
+            radius=[dp(10), dp(10), 0, 0], **kw)
+
     def _field(self, parent, hint, value="", **kw):
-        tf = MDTextField(hint_text=hint, text=value, mode="rectangle", **kw)
+        tf = self._mk_field(hint, value, **kw)
         parent.add_widget(tf)
         return tf
 
     # -- sections ---------------------------------------------------------
     def _build_header(self):
-        box = MDBoxLayout(orientation="vertical", adaptive_height=True, size_hint_y=None)
-        box.add_widget(MDLabel(text="GPS Packet Sender", font_style="H5",
-                               bold=True, adaptive_height=True))
-        box.add_widget(MDLabel(text="Fill in the device, drop a location, and send.",
-                               theme_text_color="Secondary", adaptive_height=True))
-        self.root_box.add_widget(box)
+        self.root_box.add_widget(MDLabel(
+            text="Fill in the device, drop a location, and send.",
+            theme_text_color="Secondary", adaptive_height=True, font_style="Caption"))
 
     def _build_server(self):
         c = self._card("Server")
@@ -117,22 +137,29 @@ class GpsApp(MDApp):
     def _build_location(self):
         c = self._card("Location")
         row = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
-        self.ti_maplink = MDTextField(hint_text="Google Maps link", mode="rectangle")
+        self.ti_maplink = self._mk_field("Google Maps link")
         row.add_widget(self.ti_maplink)
-        row.add_widget(MDRaisedButton(text="Extract", on_release=lambda *_: self._on_extract()))
+        row.add_widget(MDRaisedButton(
+            text="Extract", md_bg_color=self.theme_cls.primary_color,
+            size_hint_x=None, width=dp(96), pos_hint={"center_y": 0.55},
+            on_release=lambda *_: self._on_extract()))
         c.add_widget(row)
-        c.add_widget(MDLabel(text="Paste a Maps link and tap Extract — or type coordinates.",
-                             theme_text_color="Secondary", adaptive_height=True,
-                             font_style="Caption"))
-        latrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
-        self.ti_lat = MDTextField(hint_text="Latitude", text=L.DEFAULT_LAT, mode="rectangle")
+        c.add_widget(MDLabel(
+            text="Paste a Maps link and tap Extract — or type coordinates.",
+            theme_text_color="Secondary", adaptive_height=True, font_style="Caption"))
+        latrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(10))
+        self.ti_lat = self._mk_field("Latitude", L.DEFAULT_LAT)
         latrow.add_widget(self.ti_lat)
-        latrow.add_widget(MDLabel(text="N", adaptive_width=True, size_hint_x=None, width=dp(20)))
+        latrow.add_widget(MDLabel(text="N", bold=True, size_hint_x=None, width=dp(24),
+                                  halign="center", theme_text_color="Custom",
+                                  text_color=self.theme_cls.primary_color))
         c.add_widget(latrow)
-        lngrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
-        self.ti_long = MDTextField(hint_text="Longitude", text=L.DEFAULT_LONG, mode="rectangle")
+        lngrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(10))
+        self.ti_long = self._mk_field("Longitude", L.DEFAULT_LONG)
         lngrow.add_widget(self.ti_long)
-        lngrow.add_widget(MDLabel(text="E", adaptive_width=True, size_hint_x=None, width=dp(20)))
+        lngrow.add_widget(MDLabel(text="E", bold=True, size_hint_x=None, width=dp(24),
+                                  halign="center", theme_text_color="Custom",
+                                  text_color=self.theme_cls.primary_color))
         c.add_widget(lngrow)
 
     def _build_timestamp(self):
@@ -157,30 +184,44 @@ class GpsApp(MDApp):
 
     def _build_send_verify(self):
         c = self._card("Send & Verify")
-        btns = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
-        self.btn_send = MDRaisedButton(text="Send", on_release=lambda *_: self._on_send())
-        self.btn_stop = MDFlatButton(text="Stop", disabled=True,
-                                     on_release=lambda *_: self._on_stop())
+        btns = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(12))
+        self.btn_send = MDRaisedButton(
+            text="Send", md_bg_color=self.theme_cls.primary_color, font_size="16sp",
+            size_hint=(0.5, None), height=dp(48), on_release=lambda *_: self._on_send())
+        self.btn_stop = MDRaisedButton(
+            text="Stop", md_bg_color=(0.85, 0.30, 0.30, 1), font_size="16sp",
+            disabled=True, size_hint=(0.5, None), height=dp(48),
+            on_release=lambda *_: self._on_stop())
         btns.add_widget(self.btn_send)
         btns.add_widget(self.btn_stop)
         c.add_widget(btns)
-        rep = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
-        self.cb_repeat = MDCheckbox(size_hint=(None, None), size=(dp(40), dp(40)), active=True)
+
+        rep = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(6))
+        self.cb_repeat = MDCheckbox(size_hint=(None, None), size=(dp(36), dp(36)),
+                                    active=True, pos_hint={"center_y": 0.5})
         rep.add_widget(self.cb_repeat)
-        rep.add_widget(MDLabel(text="Repeat & verify every", adaptive_width=True,
-                               size_hint_x=None, width=dp(160)))
-        self.ti_interval = MDTextField(text="10", input_filter="float",
-                                       mode="rectangle", size_hint_x=None, width=dp(60))
+        rep.add_widget(MDLabel(text="Repeat & verify every", size_hint_x=None,
+                               width=dp(150), pos_hint={"center_y": 0.5}))
+        self.ti_interval = self._mk_field("", "10", input_filter="float",
+                                          size_hint_x=None, width=dp(64),
+                                          pos_hint={"center_y": 0.5})
         rep.add_widget(self.ti_interval)
-        rep.add_widget(MDLabel(text="sec", adaptive_width=True, size_hint_x=None, width=dp(40)))
+        rep.add_widget(MDLabel(text="sec", size_hint_x=None, width=dp(40),
+                               pos_hint={"center_y": 0.5}))
+        rep.add_widget(MDLabel())   # spacer
         c.add_widget(rep)
+
         self.lbl_status = MDLabel(text="Idle", theme_text_color="Secondary",
-                                  adaptive_height=True)
+                                  adaptive_height=True, font_style="Caption")
         c.add_widget(self.lbl_status)
-        c.add_widget(MDLabel(text="Mines portal — live device status", bold=True,
-                             adaptive_height=True))
+        c.add_widget(MDSeparator())
+        c.add_widget(MDLabel(
+            text="Mines portal — live device status", bold=True, adaptive_height=True,
+            font_style="Subtitle2", theme_text_color="Custom",
+            text_color=self.theme_cls.primary_color))
         self.lbl_verify = MDLabel(text="Press Send to begin live verification.",
-                                  theme_text_color="Secondary", adaptive_height=True)
+                                  theme_text_color="Secondary", adaptive_height=True,
+                                  font_style="Caption")
         c.add_widget(self.lbl_verify)
         self.results = MDBoxLayout(orientation="vertical", adaptive_height=True,
                                    size_hint_y=None, spacing=dp(2))
