@@ -31,6 +31,30 @@ Window.softinput_mode = "below_target"   # keep fields above the keyboard
 
 class GpsApp(MDApp):
     def build(self):
+        # Show any startup error on screen instead of crashing silently.
+        try:
+            return self._build()
+        except Exception:
+            import traceback
+            return self._error_screen(traceback.format_exc())
+
+    def _error_screen(self, tb):
+        from kivy.core.window import Window
+        from kivy.uix.scrollview import ScrollView
+        from kivy.uix.label import Label
+        Window.clearcolor = (1, 1, 1, 1)
+        lbl = Label(text="Startup error:\n\n" + tb, size_hint_y=None,
+                    halign="left", valign="top", font_size="12sp",
+                    color=(0.1, 0.1, 0.1, 1), padding=(dp(10), dp(10)))
+        def _fit(*_):
+            lbl.text_size = (lbl.width - dp(20), None)
+            lbl.height = lbl.texture_size[1] + dp(40)
+        lbl.bind(width=_fit, texture_size=_fit)
+        sv = ScrollView()
+        sv.add_widget(lbl)
+        return sv
+
+    def _build(self):
         self.title = "GPS Packet Sender"
         self.theme_cls.theme_style = "Light"
         self.theme_cls.primary_palette = "Blue"
@@ -54,9 +78,10 @@ class GpsApp(MDApp):
 
     # -- small builders ---------------------------------------------------
     def _card(self, title):
+        # MDCard (KivyMD 1.1.1) has no adaptive_height; size it to content
+        # manually via minimum_height -> height.
         card = MDCard(orientation="vertical", padding=dp(14), spacing=dp(8),
-                      adaptive_height=True, size_hint_y=None, elevation=1,
-                      radius=[dp(10)])
+                      size_hint_y=None, elevation=1, radius=[dp(10)])
         card.bind(minimum_height=card.setter("height"))
         if title:
             card.add_widget(MDLabel(text=title, bold=True, adaptive_height=True,
