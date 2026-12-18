@@ -137,7 +137,10 @@ class GpsApp(MDApp):
         vrow.add_widget(MDLabel(text="Vendor", size_hint_x=None, width=dp(72),
                                 pos_hint={"center_y": 0.5},
                                 theme_text_color="Secondary"))
-        self.vendor_item = MDDropDownItem(text=L.VENDORS[0], pos_hint={"center_y": 0.5})
+        # NB: passing text= to the constructor crashes (on_text fires before the
+        # widget's label_item id exists); set it after init via set_item().
+        self.vendor_item = MDDropDownItem(pos_hint={"center_y": 0.5})
+        self.vendor_item.set_item(L.VENDORS[0])
         self.vendor_item.bind(on_release=lambda *_: self.vendor_menu.open())
         vrow.add_widget(self.vendor_item)
         vrow.add_widget(MDLabel())   # spacer pushes dropdown to the left
