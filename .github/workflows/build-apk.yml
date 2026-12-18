@@ -1,0 +1,29 @@
+name: Build APK
+
+# Builds the Android APK on every push and on manual run.
+# First run takes ~25-40 min (it downloads the Android SDK/NDK); later runs are
+# cached and much faster. Download the APK from the run's "Artifacts" section.
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with Buildozer
+        uses: ArtemSBulgakov/buildozer-action@v1
+        id: buildozer
+        with:
+          command: buildozer android debug
+          buildozer_version: stable
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: gps-packet-sender-apk
+          path: ${{ steps.buildozer.outputs.filename }}

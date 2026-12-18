@@ -1,0 +1,345 @@
+"""
+GPS Packet Sender — mobile (KivyMD) build.
+
+Same job as the desktop tool, rebuilt for Android: fill in the device, drop a
+location (or paste a Google Maps link), and Send. Sending also polls the Mines
+VTS portal on the same interval so you can watch the signal land — all from the
+phone. All non-UI logic lives in gps_logic.py and is shared with the desktop.
+"""
+
+import threading
+from datetime import datetime
+
+from kivy.core.window import Window
+from kivy.clock import mainthread
+from kivy.metrics import dp
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
+
+from kivymd.app import MDApp
+from kivymd.uix.boxlayout import MDBoxLayout
+from kivymd.uix.card import MDCard
+from kivymd.uix.label import MDLabel
+from kivymd.uix.textfield import MDTextField
+from kivymd.uix.button import MDRaisedButton, MDFlatButton
+from kivymd.uix.selectioncontrol import MDCheckbox
+
+import gps_logic as L
+
+Window.softinput_mode = "below_target"   # keep fields above the keyboard
+
+
+class GpsApp(MDApp):
+    def build(self):
+        self.title = "GPS Packet Sender"
+        self.theme_cls.theme_style = "Light"
+        self.theme_cls.primary_palette = "Blue"
+        self.stop_event = threading.Event()
+
+        scroll = ScrollView()
+        self.root_box = MDBoxLayout(
+            orientation="vertical", adaptive_height=True,
+            padding=dp(12), spacing=dp(12))
+        scroll.add_widget(self.root_box)
+
+        self._build_header()
+        self._build_server()
+        self._build_device()
+        self._build_location()
+        self._build_timestamp()
+        self._build_advanced()
+        self._build_send_verify()
+        self._build_log()
+        return scroll
+
+    # -- small builders ---------------------------------------------------
+    def _card(self, title):
+        card = MDCard(orientation="vertical", padding=dp(14), spacing=dp(8),
+                      adaptive_height=True, size_hint_y=None, elevation=1,
+                      radius=[dp(10)])
+        card.bind(minimum_height=card.setter("height"))
+        if title:
+            card.add_widget(MDLabel(text=title, bold=True, adaptive_height=True,
+                                    theme_text_color="Primary"))
+        self.root_box.add_widget(card)
+        return card
+
+    def _field(self, parent, hint, value="", **kw):
+        tf = MDTextField(hint_text=hint, text=value, mode="rectangle", **kw)
+        parent.add_widget(tf)
+        return tf
+
+    # -- sections ---------------------------------------------------------
+    def _build_header(self):
+        box = MDBoxLayout(orientation="vertical", adaptive_height=True, size_hint_y=None)
+        box.add_widget(MDLabel(text="GPS Packet Sender", font_style="H5",
+                               bold=True, adaptive_height=True))
+        box.add_widget(MDLabel(text="Fill in the device, drop a location, and send.",
+                               theme_text_color="Secondary", adaptive_height=True))
+        self.root_box.add_widget(box)
+
+    def _build_server(self):
+        c = self._card("Server")
+        self.ti_host = self._field(c, "Host / IP", L.DEFAULT_HOST)
+        self.ti_port = self._field(c, "Port", L.DEFAULT_PORT, input_filter="int")
+
+    def _build_device(self):
+        c = self._card("Device")
+        self.ti_vendor = self._field(c, "Vendor  (ROADRPA / KRI1)", L.VENDORS[0])
+        self.ti_imei = self._field(c, "IMEI", L.DEFAULT_IMEI)
+        self.ti_vehicle = self._field(c, "Vehicle No.", L.DEFAULT_VEHICLE)
+
+    def _build_location(self):
+        c = self._card("Location")
+        row = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
+        self.ti_maplink = MDTextField(hint_text="Google Maps link", mode="rectangle")
+        row.add_widget(self.ti_maplink)
+        row.add_widget(MDRaisedButton(text="Extract", on_release=lambda *_: self._on_extract()))
+        c.add_widget(row)
+        c.add_widget(MDLabel(text="Paste a Maps link and tap Extract — or type coordinates.",
+                             theme_text_color="Secondary", adaptive_height=True,
+                             font_style="Caption"))
+        latrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
+        self.ti_lat = MDTextField(hint_text="Latitude", text=L.DEFAULT_LAT, mode="rectangle")
+        latrow.add_widget(self.ti_lat)
+        latrow.add_widget(MDLabel(text="N", adaptive_width=True, size_hint_x=None, width=dp(20)))
+        c.add_widget(latrow)
+        lngrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
+        self.ti_long = MDTextField(hint_text="Longitude", text=L.DEFAULT_LONG, mode="rectangle")
+        lngrow.add_widget(self.ti_long)
+        lngrow.add_widget(MDLabel(text="E", adaptive_width=True, size_hint_x=None, width=dp(20)))
+        c.add_widget(lngrow)
+
+    def _build_timestamp(self):
+        c = self._card("Timestamp (UTC)")
+        row = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
+        self.cb_auto = MDCheckbox(size_hint=(None, None), size=(dp(40), dp(40)), active=True)
+        self.cb_auto.bind(active=lambda *_: self._toggle_time())
+        row.add_widget(self.cb_auto)
+        row.add_widget(MDLabel(text="Use current UTC time (recommended)", adaptive_height=True))
+        c.add_widget(row)
+        d, t = L.utc_now_fields()
+        self.ti_date = self._field(c, "Date (DDMMYYYY)", d)
+        self.ti_time = self._field(c, "Time (HHMMSS)", t)
+        self._toggle_time()
+
+    def _build_advanced(self):
+        c = self._card("Advanced")
+        self.ti_firmware = self._field(c, "Firmware", L.DEFAULT_FIRMWARE)
+        self.ti_protocol = self._field(c, "Protocol", L.DEFAULT_PROTOCOL)
+        self.ti_speed = self._field(c, "Speed", "0.0")
+        self.ti_checksum = self._field(c, "Checksum", "513C")
+
+    def _build_send_verify(self):
+        c = self._card("Send & Verify")
+        btns = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
+        self.btn_send = MDRaisedButton(text="Send", on_release=lambda *_: self._on_send())
+        self.btn_stop = MDFlatButton(text="Stop", disabled=True,
+                                     on_release=lambda *_: self._on_stop())
+        btns.add_widget(self.btn_send)
+        btns.add_widget(self.btn_stop)
+        c.add_widget(btns)
+        rep = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8))
+        self.cb_repeat = MDCheckbox(size_hint=(None, None), size=(dp(40), dp(40)), active=True)
+        rep.add_widget(self.cb_repeat)
+        rep.add_widget(MDLabel(text="Repeat & verify every", adaptive_width=True,
+                               size_hint_x=None, width=dp(160)))
+        self.ti_interval = MDTextField(text="10", input_filter="float",
+                                       mode="rectangle", size_hint_x=None, width=dp(60))
+        rep.add_widget(self.ti_interval)
+        rep.add_widget(MDLabel(text="sec", adaptive_width=True, size_hint_x=None, width=dp(40)))
+        c.add_widget(rep)
+        self.lbl_status = MDLabel(text="Idle", theme_text_color="Secondary",
+                                  adaptive_height=True)
+        c.add_widget(self.lbl_status)
+        c.add_widget(MDLabel(text="Mines portal — live device status", bold=True,
+                             adaptive_height=True))
+        self.lbl_verify = MDLabel(text="Press Send to begin live verification.",
+                                  theme_text_color="Secondary", adaptive_height=True)
+        c.add_widget(self.lbl_verify)
+        self.results = MDBoxLayout(orientation="vertical", adaptive_height=True,
+                                   size_hint_y=None, spacing=dp(2))
+        c.add_widget(self.results)
+
+    def _build_log(self):
+        c = self._card("Activity log")
+        self.log = TextInput(readonly=True, size_hint_y=None, height=dp(160),
+                             background_color=(0.95, 0.96, 0.97, 1),
+                             foreground_color=(0.12, 0.16, 0.22, 1), font_size=dp(12))
+        c.add_widget(self.log)
+
+    # -- helpers ----------------------------------------------------------
+    def _collect(self):
+        return {
+            "vendor": self.ti_vendor.text.strip(),
+            "imei": self.ti_imei.text.strip(),
+            "vehicle": self.ti_vehicle.text.strip(),
+            "lat": self.ti_lat.text.strip(),
+            "lat_dir": "N",
+            "long": self.ti_long.text.strip(),
+            "long_dir": "E",
+            "firmware": self.ti_firmware.text.strip(),
+            "protocol": self.ti_protocol.text.strip(),
+            "speed": self.ti_speed.text.strip(),
+            "checksum": self.ti_checksum.text.strip(),
+        }
+
+    def _toggle_time(self):
+        auto = self.cb_auto.active
+        self.ti_date.disabled = auto
+        self.ti_time.disabled = auto
+        if auto:
+            d, t = L.utc_now_fields()
+            self.ti_date.text, self.ti_time.text = d, t
+
+    def _time_fields(self):
+        if self.cb_auto.active:
+            return L.utc_now_fields()
+        return self.ti_date.text.strip(), self.ti_time.text.strip()
+
+    @mainthread
+    def _log(self, text):
+        ts = datetime.now().strftime("%H:%M:%S")
+        self.log.text += f"[{ts}] {text}\n"
+
+    @mainthread
+    def _set_status(self, text):
+        self.lbl_status.text = text
+
+    @mainthread
+    def _set_verify(self, text):
+        self.lbl_verify.text = text
+
+    # -- maps extraction --------------------------------------------------
+    def _on_extract(self):
+        link = self.ti_maplink.text.strip()
+        if not link:
+            return
+        if L._is_short_link(link):
+            self._set_verify("Expanding link…")
+            threading.Thread(target=self._extract_worker, args=(link,), daemon=True).start()
+        else:
+            self._apply_link(link)
+
+    def _extract_worker(self, link):
+        try:
+            final_url, body = L.expand_short_link(link)
+        except Exception as e:
+            self._log(f"[link] couldn't expand short link: {e}")
+            return
+        for cand in (final_url, body):
+            try:
+                self._apply_coords(L.parse_gmaps_link(cand)); return
+            except ValueError:
+                continue
+        self._log("[link] no coordinates found in that link.")
+
+    def _apply_link(self, link):
+        try:
+            self._apply_coords(L.parse_gmaps_link(link))
+        except ValueError as e:
+            self._log(f"[link] {e}")
+
+    @mainthread
+    def _apply_coords(self, coords):
+        lat, _latd, lng, _lngd = coords   # direction fixed N / E
+        self.ti_lat.text, self.ti_long.text = lat, lng
+        self._log(f"Extracted {lat} N, {lng} E from link.")
+
+    # -- send + verify ----------------------------------------------------
+    def _on_send(self):
+        v = self._collect()
+        if not v["imei"] or not v["vehicle"] or not v["vendor"]:
+            self._log("[send] IMEI, Vehicle and Vendor are required.")
+            return
+        try:
+            float(v["lat"]); float(v["long"]); int(self.ti_port.text)
+        except ValueError:
+            self._log("[send] Check coordinates and port.")
+            return
+
+        self.stop_event.clear()
+        self.btn_send.disabled = True
+        self.btn_stop.disabled = False
+        repeat = self.cb_repeat.active
+        try:
+            interval = float(self.ti_interval.text) if repeat else 0.0
+        except ValueError:
+            interval = 10.0
+
+        host, port = self.ti_host.text.strip(), self.ti_port.text.strip()
+        threading.Thread(target=self._send_worker,
+                         args=(host, port, v, repeat, interval), daemon=True).start()
+
+        search = v["vehicle"] or v["imei"]
+        poll_interval = interval if (repeat and interval > 0) else 10
+        if not L.HAVE_CRYPTO:
+            self._set_verify("Verification unavailable (crypto backend missing).")
+        elif search:
+            threading.Thread(target=self._verify_poll_worker,
+                             args=(search, poll_interval, repeat), daemon=True).start()
+
+    def _on_stop(self):
+        self.stop_event.set()
+        self._log("Stopping after current cycle…")
+
+    def _send_worker(self, host, port, v, repeat, interval):
+        L.send_packets(host, port, v, lambda k, t: self._cb(k, t),
+                       self.stop_event.is_set, repeat, interval)
+        self._done()
+
+    def _cb(self, kind, text):
+        if kind == "log":
+            self._log(text)
+        else:
+            self._set_status(text)
+
+    @mainthread
+    def _done(self):
+        self.btn_send.disabled = False
+        self.btn_stop.disabled = True
+
+    def _verify_poll_worker(self, search, interval, repeat):
+        import time
+        while not self.stop_event.is_set():
+            self._set_verify("Checking Mines portal…")
+            try:
+                out = L.fetch_device_signal_status(search)
+                self._render_verify(out)
+            except Exception as e:
+                self._set_verify("Couldn't fetch status — check number / network.")
+                self._log(f"[verify] {e}")
+            if not repeat or self.stop_event.is_set():
+                break
+            waited = 0.0
+            while waited < interval and not self.stop_event.is_set():
+                time.sleep(0.1)
+                waited += 0.1
+
+    @mainthread
+    def _render_verify(self, out):
+        self.lbl_verify.text = f"Last checked {datetime.now().strftime('%H:%M:%S')}"
+        self.results.clear_widgets()
+
+        def line(text, secondary=False):
+            self.results.add_widget(MDLabel(
+                text=text, adaptive_height=True, font_style="Caption",
+                theme_text_color="Secondary" if secondary else "Primary"))
+
+        line(f"Vendor: {out.get('vendorName') or '—'}   Phone: {out.get('vendorPhone') or '—'}")
+        line(f"Device: {out.get('device') or '—'}   IMEI: {out.get('imei') or '—'}")
+        line(f"Fitment: {out.get('fitmentStatus') or '—'}   Tracking: {out.get('trackingStatus') or '—'}")
+        if out.get("message"):
+            line(out["message"], secondary=True)
+        live = out.get("live")
+        if live:
+            line("Live tracking", )
+            line(f"Coordinate: {live.get('coordinate')}   Last: {live.get('lastUpdate')}", secondary=True)
+            line(f"Ignition: {live.get('ignStatus')}   Status: {live.get('status')}   Speed: {live.get('speed')} km/h", secondary=True)
+            line(f"GPS fix: {live.get('gpsFix')}   Alt: {live.get('altitude')} m   In: {live.get('inputVoltage')} V   Int: {live.get('internalVoltage')} V", secondary=True)
+        else:
+            line("No live signal received yet.", secondary=True)
+
+
+if __name__ == "__main__":
+    GpsApp().run()
