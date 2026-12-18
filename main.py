@@ -24,6 +24,8 @@ from kivymd.uix.textfield import MDTextField
 from kivymd.uix.button import MDRaisedButton, MDFlatButton
 from kivymd.uix.selectioncontrol import MDCheckbox
 from kivymd.uix.toolbar import MDTopAppBar
+from kivymd.uix.menu import MDDropdownMenu
+from kivymd.uix.dropdownitem import MDDropDownItem
 
 import gps_logic as L
 
@@ -130,9 +132,27 @@ class GpsApp(MDApp):
 
     def _build_device(self):
         c = self._card("Device")
-        self.ti_vendor = self._field(c, "Vendor  (ROADRPA / KRI1)", L.VENDORS[0])
+        vrow = MDBoxLayout(adaptive_height=True, size_hint_y=None, spacing=dp(8),
+                           padding=(0, dp(4)))
+        vrow.add_widget(MDLabel(text="Vendor", size_hint_x=None, width=dp(72),
+                                pos_hint={"center_y": 0.5},
+                                theme_text_color="Secondary"))
+        self.vendor_item = MDDropDownItem(text=L.VENDORS[0], pos_hint={"center_y": 0.5})
+        self.vendor_item.bind(on_release=lambda *_: self.vendor_menu.open())
+        vrow.add_widget(self.vendor_item)
+        vrow.add_widget(MDLabel())   # spacer pushes dropdown to the left
+        c.add_widget(vrow)
+        self.vendor_menu = MDDropdownMenu(
+            caller=self.vendor_item, width_mult=3,
+            items=[{"viewclass": "OneLineListItem", "text": v, "height": dp(48),
+                    "on_release": (lambda x=v: self._set_vendor(x))}
+                   for v in L.VENDORS])
         self.ti_imei = self._field(c, "IMEI", L.DEFAULT_IMEI)
         self.ti_vehicle = self._field(c, "Vehicle No.", L.DEFAULT_VEHICLE)
+
+    def _set_vendor(self, v):
+        self.vendor_item.set_item(v)
+        self.vendor_menu.dismiss()
 
     def _build_location(self):
         c = self._card("Location")
@@ -176,11 +196,35 @@ class GpsApp(MDApp):
         self._toggle_time()
 
     def _build_advanced(self):
-        c = self._card("Advanced")
-        self.ti_firmware = self._field(c, "Firmware", L.DEFAULT_FIRMWARE)
-        self.ti_protocol = self._field(c, "Protocol", L.DEFAULT_PROTOCOL)
-        self.ti_speed = self._field(c, "Speed", "0.0")
-        self.ti_checksum = self._field(c, "Checksum", "513C")
+        # Collapsible accordion — rarely used, so collapsed by default.
+        self.adv_open = False
+        card = MDCard(orientation="vertical", padding=dp(8), spacing=dp(6),
+                      size_hint_y=None, elevation=2, radius=[dp(14)],
+                      md_bg_color=(1, 1, 1, 1))
+        card.bind(minimum_height=card.setter("height"))
+        self.adv_card = card
+        self.adv_toggle_btn = MDFlatButton(
+            text="\u25b8  Advanced settings",
+            theme_text_color="Custom", text_color=self.theme_cls.primary_color,
+            on_release=lambda *_: self._toggle_advanced())
+        card.add_widget(self.adv_toggle_btn)
+        self.adv_box = MDBoxLayout(orientation="vertical", adaptive_height=True,
+                                   size_hint_y=None, spacing=dp(10),
+                                   padding=(dp(8), 0, dp(8), dp(8)))
+        self.ti_firmware = self._field(self.adv_box, "Firmware", L.DEFAULT_FIRMWARE)
+        self.ti_protocol = self._field(self.adv_box, "Protocol", L.DEFAULT_PROTOCOL)
+        self.ti_speed = self._field(self.adv_box, "Speed", "0.0")
+        self.ti_checksum = self._field(self.adv_box, "Checksum", "513C")
+        self.root_box.add_widget(card)   # adv_box added only when expanded
+
+    def _toggle_advanced(self):
+        self.adv_open = not self.adv_open
+        if self.adv_open:
+            self.adv_card.add_widget(self.adv_box)
+            self.adv_toggle_btn.text = "\u25be  Advanced settings"
+        else:
+            self.adv_card.remove_widget(self.adv_box)
+            self.adv_toggle_btn.text = "\u25b8  Advanced settings"
 
     def _build_send_verify(self):
         c = self._card("Send & Verify")
@@ -237,7 +281,7 @@ class GpsApp(MDApp):
     # -- helpers ----------------------------------------------------------
     def _collect(self):
         return {
-            "vendor": self.ti_vendor.text.strip(),
+            "vendor": (self.vendor_item.current_item or self.vendor_item.text).strip(),
             "imei": self.ti_imei.text.strip(),
             "vehicle": self.ti_vehicle.text.strip(),
             "lat": self.ti_lat.text.strip(),
