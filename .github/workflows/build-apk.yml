@@ -48,15 +48,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install "cython==0.29.36" "buildozer==1.5.0" "python-for-android==2024.1.21" "sh==1.14.3"
 
-      - name: Cache Buildozer global dir (NDK/p4a)
+      - name: Cache Buildozer + Gradle dirs (NDK/p4a + Gradle deps)
         uses: actions/cache@v4
         with:
-          path: ~/.buildozer
+          path: |
+            ~/.buildozer
+            ~/.gradle
           key: buildozer-p4a2024-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: buildozer-p4a2024-${{ runner.os }}-
 
-      - name: Build debug APK
-        run: buildozer android debug
+      - name: Build debug APK (retry transient Maven Central 429s)
+        run: |
+          n=0
+          until buildozer android debug; do
+            n=$((n+1))
+            if [ "$n" -ge 3 ]; then echo "Failed after $n attempts"; exit 1; fi
+            echo "::warning::Attempt $n failed (likely Maven 429); retrying in 60s — the retry skips the compile and just redoes Gradle."
+            sleep 60
+          done
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
