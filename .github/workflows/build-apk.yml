@@ -33,9 +33,15 @@ jobs:
         run: |
           export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
           SDKMANAGER=$(ls "$ANDROID_SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -1)
+          CLTDIR=$(dirname "$(dirname "$SDKMANAGER")")      # .../cmdline-tools/<ver>
           echo "Using $SDKMANAGER"
           yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          # buildozer 1.6 looks for sdkmanager at $SDK/tools/bin/sdkmanager (legacy
+          # layout); point that at the real cmdline-tools dir so it + its lib/ resolve.
+          rm -rf "$ANDROID_SDK_ROOT/tools"
+          ln -s "$CLTDIR" "$ANDROID_SDK_ROOT/tools"
+          test -x "$ANDROID_SDK_ROOT/tools/bin/sdkmanager" && echo "tools symlink OK"
 
       - name: Install Buildozer
         run: |
