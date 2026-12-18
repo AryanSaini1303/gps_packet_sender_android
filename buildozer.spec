@@ -10,7 +10,7 @@ version = 1.0
 
 # kivymd 1.1.1 pairs with kivy 2.3.0; pycryptodome gives AES-GCM on Android,
 # certifi + openssl give working HTTPS for the Mines portal call.
-requirements = python3,kivy==2.3.0,kivymd==1.1.1,pillow,pycryptodome,certifi,openssl
+requirements = python3,kivy==2.3.0,kivymd==1.1.1,pycryptodome,certifi,openssl
 
 orientation = portrait
 fullscreen = 0
