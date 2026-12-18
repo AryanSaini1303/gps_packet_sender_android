@@ -23,7 +23,11 @@ android.minapi = 24
 android.archs = arm64-v8a,armeabi-v7a
 android.accept_sdk_license = True
 
-# Leave SDK/NDK versions to buildozer's defaults (the CI image provides them).
+# Use the runner's pre-installed SDK and DON'T let buildozer auto-update build
+# tools — left to itself it grabs the newest version, which is an unstable "rc"
+# with no aidl, and the build dies. CI provisions a stable build-tools instead.
+android.sdk_path = /usr/local/lib/android/sdk
+android.skip_update = True
 
 [buildozer]
 log_level = 2
